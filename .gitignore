@@ -23,6 +23,11 @@ env/
 .DS_Store
 Thumbs.db
 
+# PyInstaller build artifacts
+build/
+dist/
+*.spec.bak
+
 # Tool output (don't commit archived pages)
 mhtml/
 pdf/

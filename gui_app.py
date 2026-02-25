@@ -7,6 +7,7 @@ Background work posts to a queue.Queue; the main thread polls via root.after().
 import logging
 import os
 import queue
+import subprocess
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
@@ -72,6 +73,7 @@ class ArchiveApp:
         lf.grid(row=row, column=0, sticky="ew", padx=8, pady=(8, 4))
         lf.columnconfigure(3, weight=1)
 
+        # Line 0: host / port / connect / status
         ttk.Label(lf, text="Host:").grid(row=0, column=0, sticky="e")
         self._host_var = tk.StringVar(value="127.0.0.1")
         ttk.Entry(lf, textvariable=self._host_var, width=14).grid(
@@ -88,6 +90,15 @@ class ArchiveApp:
         self._conn_status_var = tk.StringVar(value="未连接")
         ttk.Label(lf, textvariable=self._conn_status_var, foreground="gray").grid(
             row=0, column=5, sticky="w")
+
+        # Line 1: launch debug Chrome
+        ttk.Label(lf, text="用户数据目录:").grid(row=1, column=0, sticky="e", pady=(6, 0))
+        self._profile_dir_var = tk.StringVar(value=r"C:\ChromeDebugProfile")
+        ttk.Entry(lf, textvariable=self._profile_dir_var, width=30).grid(
+            row=1, column=1, columnspan=3, sticky="ew", padx=(2, 8), pady=(6, 0))
+        self._launch_btn = ttk.Button(
+            lf, text="启动调试版 Chrome", command=self._on_launch_chrome)
+        self._launch_btn.grid(row=1, column=4, pady=(6, 0))
 
     # Row 1 ─ 标签页列表
     def _build_tabs_frame(self, row: int) -> None:
@@ -220,6 +231,52 @@ class ArchiveApp:
     # ------------------------------------------------------------------
     # Event handlers
     # ------------------------------------------------------------------
+
+    def _find_chrome(self) -> str | None:
+        """Return path to chrome.exe, or None if not found."""
+        candidates = [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%PROGRAMFILES%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%PROGRAMFILES(X86)%\Google\Chrome\Application\chrome.exe"),
+        ]
+        for path in candidates:
+            if os.path.isfile(path):
+                return path
+        return None
+
+    def _on_launch_chrome(self) -> None:
+        chrome_path = self._find_chrome()
+        if not chrome_path:
+            messagebox.showerror(
+                "找不到 Chrome",
+                "未能自动找到 chrome.exe。\n"
+                "请确认 Google Chrome 已安装，或手动修改代码中的路径。"
+            )
+            return
+
+        port = self._port_var.get().strip() or "9222"
+        profile_dir = self._profile_dir_var.get().strip() or r"C:\ChromeDebugProfile"
+
+        try:
+            subprocess.Popen(
+                [
+                    chrome_path,
+                    f"--remote-debugging-port={port}",
+                    f"--user-data-dir={profile_dir}",
+                ],
+                # detach so closing the tool doesn't kill Chrome
+                creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                close_fds=True,
+            )
+            self._log_append(
+                f"已启动调试版 Chrome（port={port}, profile={profile_dir}）\n"
+                f"  路径: {chrome_path}"
+            )
+        except Exception as exc:
+            messagebox.showerror("启动失败", str(exc))
+            self._log_append(f"Chrome 启动失败: {exc}")
 
     def _on_connect(self) -> None:
         host = self._host_var.get().strip()
